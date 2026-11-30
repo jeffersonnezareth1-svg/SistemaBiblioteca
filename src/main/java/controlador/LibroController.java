@@ -71,9 +71,21 @@ public class LibroController {
     /** Largo máximo del motivo de eliminación. */
     public static final int MOTIVO_MAXIMO = 255;
 
+    /** Largo del ISBN de 10 dígitos. */
+    public static final int ISBN_10 = 10;
+    /** Largo del ISBN de 13 dígitos. */
+    public static final int ISBN_13 = 13;
+    /** Largo mínimo del título. */
+    public static final int TITULO_MINIMO = 2;
+    /** Largo máximo del título. */
+    public static final int TITULO_MAXIMO = 150;
+
+    /** Expresión que acepta solo dígitos (para el ISBN). */
     private static final Pattern SOLO_DIGITOS = Pattern.compile("\\d+");
+    /** Caracteres permitidos en el nombre de la editorial. */
     private static final Pattern EDITORIAL_VALIDA = Pattern.compile("[\\p{L}0-9 .,&'-]+");
 
+    /** Acceso a datos de la tabla libro. */
     private final LibroDAO dao;
 
     /**
@@ -342,7 +354,7 @@ public class LibroController {
         if (!SOLO_DIGITOS.matcher(valor).matches()) {
             return "El ISBN solo debe contener números (sin guiones ni espacios)";
         }
-        if (valor.length() != 10 && valor.length() != 13) {
+        if (valor.length() != ISBN_10 && valor.length() != ISBN_13) {
             return "El ISBN debe tener 10 o 13 dígitos";
         }
         return null;
@@ -359,10 +371,10 @@ public class LibroController {
             return "El título es obligatorio";
         }
         int largo = titulo.trim().length();
-        if (largo < 2) {
+        if (largo < TITULO_MINIMO) {
             return "El título debe tener al menos 2 caracteres";
         }
-        if (largo > 150) {
+        if (largo > TITULO_MAXIMO) {
             return "El título no puede superar 150 caracteres";
         }
         return null;
