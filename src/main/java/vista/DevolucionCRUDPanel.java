@@ -5,7 +5,6 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -22,6 +21,7 @@ import javax.swing.table.DefaultTableModel;
 import modelo.Devolucion;
 import util.Fechas;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Panel principal del módulo Devolución: tabla de devoluciones con búsqueda
@@ -34,7 +34,7 @@ import util.Respuesta;
 public class DevolucionCRUDPanel extends JPanel implements Recargable {
 
     private static final String[] COLUMNAS = {
-        "N°", "Préstamo", "Libro", "Lector", "Fecha límite", "Fecha devolución", "Días retraso",
+        "Libro", "Lector", "Fecha límite", "Fecha devolución", "Días retraso",
         "Multa ($)", "Estado libro", "Observación"};
 
     /** Controlador que valida y ejecuta las operaciones. */
@@ -66,7 +66,7 @@ public class DevolucionCRUDPanel extends JPanel implements Recargable {
 
         @Override
         public Class<?> getColumnClass(int columna) {
-            return columna == 0 || columna == 1 || columna == 6 ? Integer.class : String.class;
+            return columna == 4 ? Integer.class : String.class;
         }
     };
     /** Tabla con las devoluciones. */
@@ -93,10 +93,9 @@ public class DevolucionCRUDPanel extends JPanel implements Recargable {
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tabla.setAutoCreateRowSorter(true);
         tabla.setRowHeight(24);
-        tabla.getColumnModel().getColumn(0).setPreferredWidth(40);
-        tabla.getColumnModel().getColumn(2).setPreferredWidth(200);
-        tabla.getColumnModel().getColumn(3).setPreferredWidth(150);
-        tabla.getColumnModel().getColumn(9).setPreferredWidth(170);
+        tabla.getColumnModel().getColumn(0).setPreferredWidth(200);
+        tabla.getColumnModel().getColumn(1).setPreferredWidth(150);
+        tabla.getColumnModel().getColumn(7).setPreferredWidth(170);
         tabla.setDefaultRenderer(String.class, new EstadoRenderer());
 
         JPanel norte = new JPanel(new BorderLayout());
@@ -156,17 +155,16 @@ public class DevolucionCRUDPanel extends JPanel implements Recargable {
      * @param texto texto a buscar, o {@code null} para listar todos
      */
     private void cargarDevoluciones(String texto) {
-        try {
-            List<Devolucion> devoluciones = controller.buscarDevoluciones(texto);
-            llenarTabla(devoluciones);
-            if (devoluciones.isEmpty() && texto != null && !texto.isBlank()) {
-                JOptionPane.showMessageDialog(this, "No se encontraron devoluciones con: " + texto.trim(),
-                        "Buscar", JOptionPane.INFORMATION_MESSAGE);
-            }
-        } catch (SQLException e) {
-            llenarTabla(new ArrayList<>());
-            JOptionPane.showMessageDialog(this, "No se pudo cargar las devoluciones: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+        Resultado<List<Devolucion>> resultado = controller.buscarDevoluciones(texto);
+        llenarTabla(resultado.getDatos());
+        if (!resultado.isExitosa()) {
+            JOptionPane.showMessageDialog(this, resultado.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        List<Devolucion> devoluciones = resultado.getDatos();
+        if (devoluciones.isEmpty() && texto != null && !texto.isBlank()) {
+            JOptionPane.showMessageDialog(this, "No se encontraron devoluciones con: " + texto.trim(),
+                    "Buscar", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -180,7 +178,7 @@ public class DevolucionCRUDPanel extends JPanel implements Recargable {
         devolucionesMostradas.addAll(devoluciones);
         modelo.setRowCount(0);
         for (Devolucion d : devoluciones) {
-            modelo.addRow(new Object[]{d.getIdDevolucion(), d.getIdPrestamo(), d.getTituloLibro(),
+            modelo.addRow(new Object[]{d.getTituloLibro(),
                 d.getNombreLector(), Fechas.formatear(d.getFechaLimite()),
                 Fechas.formatear(d.getFechaDevolucion()), d.getDiasRetraso(), d.getMulta().toPlainString(),
                 d.getEstadoLibro(), d.getObservacion() == null ? "" : d.getObservacion()});
@@ -238,8 +236,8 @@ public class DevolucionCRUDPanel extends JPanel implements Recargable {
             return;
         }
         int op = JOptionPane.showConfirmDialog(this,
-                "¿Desea eliminar la devolución N° " + devolucion.getIdDevolucion()
-                + "? El préstamo N° " + devolucion.getIdPrestamo() + " volverá a quedar pendiente.",
+                "¿Desea eliminar la devolución del libro \"" + devolucion.getTituloLibro() + "\" ("
+                + devolucion.getNombreLector() + ")? El préstamo volverá a quedar pendiente.",
                 "Confirmar eliminación", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (op != JOptionPane.YES_OPTION) {
             return;

@@ -5,12 +5,16 @@ import dao.LibroDAO;
 import dao.PrestamoDAO;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import modelo.Lector;
 import modelo.Libro;
 import modelo.Prestamo;
 import util.Fechas;
+import util.ErrorBD;
 import util.Respuesta;
+import util.Resultado;
+import util.Sesion;
 
 /**
  * Controlador del módulo Préstamo (depende de Libro y Lector).
@@ -83,11 +87,14 @@ public class PrestamoController {
     /**
      * Lista todos los préstamos.
      *
-     * @return lista de préstamos
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con lista de préstamos, o el mensaje de error
      */
-    public List<Prestamo> listarPrestamos() throws SQLException {
-        return dao.listar();
+    public Resultado<List<Prestamo>> listarPrestamos() {
+        try {
+            return Resultado.ok(dao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los préstamos", e), new ArrayList<>());
+        }
     }
 
     /**
@@ -95,34 +102,43 @@ public class PrestamoController {
      * vacío devuelve todos.
      *
      * @param texto texto a buscar
-     * @return préstamos que coinciden
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con préstamos que coinciden, o el mensaje de error
      */
-    public List<Prestamo> buscarPrestamos(String texto) throws SQLException {
-        if (texto == null || texto.isBlank()) {
-            return dao.listar();
+    public Resultado<List<Prestamo>> buscarPrestamos(String texto) {
+        try {
+            if (texto == null || texto.isBlank()) {
+                return Resultado.ok(dao.listar());
+            }
+            return Resultado.ok(dao.buscar(texto.trim()));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los préstamos", e), new ArrayList<>());
         }
-        return dao.buscar(texto.trim());
     }
 
     /**
      * Lista los libros para el combo del formulario.
      *
-     * @return todos los libros
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con todos los libros, o el mensaje de error
      */
-    public List<Libro> listarLibros() throws SQLException {
-        return libroDao.listar();
+    public Resultado<List<Libro>> listarLibros() {
+        try {
+            return Resultado.ok(libroDao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los libros", e), new ArrayList<>());
+        }
     }
 
     /**
      * Lista los lectores para el combo del formulario.
      *
-     * @return todos los lectores
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con todos los lectores, o el mensaje de error
      */
-    public List<Lector> listarLectores() throws SQLException {
-        return lectorDao.listar();
+    public Resultado<List<Lector>> listarLectores() {
+        try {
+            return Resultado.ok(lectorDao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los lectores", e), new ArrayList<>());
+        }
     }
 
     /**
@@ -155,7 +171,7 @@ public class PrestamoController {
             }
             return Respuesta.error("No se pudo registrar: el libro se quedó sin stock", CAMPO_LIBRO);
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("registrar el préstamo", e));
         }
     }
 
@@ -197,7 +213,7 @@ public class PrestamoController {
             }
             return Respuesta.error("No se pudo actualizar el préstamo");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("actualizar el préstamo", e));
         }
     }
 
@@ -220,12 +236,12 @@ public class PrestamoController {
             if (dao.tieneDevolucion(idPrestamo)) {
                 return Respuesta.error("No se puede eliminar: el préstamo tiene una devolución registrada");
             }
-            if (dao.eliminar(p)) {
+            if (dao.eliminar(p, Sesion.nombreUsuario())) {
                 return Respuesta.ok("Préstamo eliminado correctamente");
             }
             return Respuesta.error("No se pudo eliminar el préstamo");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("eliminar el préstamo", e));
         }
     }
 

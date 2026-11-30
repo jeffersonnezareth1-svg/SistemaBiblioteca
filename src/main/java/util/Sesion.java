@@ -46,6 +46,25 @@ public final class Sesion {
     }
 
     /**
+     * Indica si el usuario de la sesión es administrador.
+     *
+     * @return {@code true} si hay sesión y su rol es ADMINISTRADOR
+     */
+    public static boolean esAdministrador() {
+        return usuarioActual != null && usuarioActual.esAdministrador();
+    }
+
+    /**
+     * Devuelve el nombre de usuario de la sesión, para registrar quién hizo
+     * un cambio (por ejemplo, quién eliminó un registro).
+     *
+     * @return nombre de usuario, o {@code "sistema"} si no hay sesión
+     */
+    public static String nombreUsuario() {
+        return usuarioActual == null ? "sistema" : usuarioActual.getNombreUsuario();
+    }
+
+    /**
      * Cierra la sesión actual.
      */
     public static void cerrar() {

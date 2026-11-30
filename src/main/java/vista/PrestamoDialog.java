@@ -8,9 +8,9 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -28,6 +28,7 @@ import modelo.Libro;
 import modelo.Prestamo;
 import util.Fechas;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Formulario modal para registrar (C) o modificar (U) un préstamo.
@@ -142,16 +143,17 @@ public class PrestamoDialog extends JDialog {
     private void cargarCombos() {
         cboLibro.addItem(SELECCIONE);
         cboLector.addItem(SELECCIONE);
-        try {
-            for (Libro l : controller.listarLibros()) {
-                cboLibro.addItem(l);
-            }
-            for (Lector l : controller.listarLectores()) {
-                cboLector.addItem(l);
-            }
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this, "No se pudo cargar libros y lectores: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+        Resultado<List<Libro>> libros = controller.listarLibros();
+        for (Libro l : libros.getDatos()) {
+            cboLibro.addItem(l);
+        }
+        Resultado<List<Lector>> lectores = controller.listarLectores();
+        for (Lector l : lectores.getDatos()) {
+            cboLector.addItem(l);
+        }
+        String error = !libros.isExitosa() ? libros.getMensaje() : lectores.getMensaje();
+        if (error != null) {
+            JOptionPane.showMessageDialog(this, error, "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 

@@ -53,6 +53,10 @@ public class MenuPrincipalFrame extends JFrame {
     public static final String PRESTAMOS = "Préstamos";
     /** Identificador de la tarjeta del módulo Devolución. */
     public static final String DEVOLUCIONES = "Devoluciones";
+    /** Opción de administrador: registros eliminados. */
+    public static final String ELIMINADOS = "Eliminados";
+    /** Opción de administrador: configuración de multas. */
+    public static final String MULTAS = "Multas";
 
     private static final String[] MODULOS = {INICIO, LIBROS, AUTORES, LECTORES, PRESTAMOS, DEVOLUCIONES};
 
@@ -154,6 +158,17 @@ public class MenuPrincipalFrame extends JFrame {
 
         barra.add(mnuArchivo);
         barra.add(mnuModulos);
+        if (Sesion.esAdministrador()) {
+            JMenu mnuAdmin = new JMenu("Administración");
+            mnuAdmin.setName("mnuAdministracion");
+            JMenuItem itmEliminados = new JMenuItem("Registros eliminados");
+            itmEliminados.addActionListener(e -> abrirEliminados());
+            JMenuItem itmMultas = new JMenuItem("Configurar multas");
+            itmMultas.addActionListener(e -> abrirConfiguracionMultas());
+            mnuAdmin.add(itmEliminados);
+            mnuAdmin.add(itmMultas);
+            barra.add(mnuAdmin);
+        }
         barra.add(mnuAyuda);
         return barra;
     }
@@ -202,7 +217,15 @@ public class MenuPrincipalFrame extends JFrame {
         lateral.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
         lateral.setPreferredSize(new Dimension(180, 0));
         for (String modulo : MODULOS) {
-            lateral.add(crearBotonLateral(modulo));
+            lateral.add(crearBotonLateral(modulo, () -> mostrar(modulo)));
+        }
+        if (Sesion.esAdministrador()) {
+            JLabel lblAdmin = new JLabel("ADMINISTRACIÓN");
+            lblAdmin.setForeground(new Color(200, 210, 225));
+            lblAdmin.setBorder(BorderFactory.createEmptyBorder(18, 20, 6, 10));
+            lateral.add(lblAdmin);
+            lateral.add(crearBotonLateral(ELIMINADOS, this::abrirEliminados));
+            lateral.add(crearBotonLateral(MULTAS, this::abrirConfiguracionMultas));
         }
         return lateral;
     }
@@ -210,12 +233,13 @@ public class MenuPrincipalFrame extends JFrame {
     /**
      * Crea un botón del menú lateral.
      *
-     * @param modulo módulo que abre el botón
+     * @param modulo texto del botón
+     * @param accion lo que se ejecuta al pulsarlo
      * @return botón configurado
      */
-    private JButton crearBotonLateral(String modulo) {
+    private JButton crearBotonLateral(String modulo, Runnable accion) {
         JButton btn = new JButton(modulo);
-        btn.setName("btn" + modulo);
+        btn.setName("btn" + modulo.replace(" ", ""));
         btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         btn.setHorizontalAlignment(SwingConstants.LEFT);
         btn.setForeground(Color.WHITE);
@@ -225,7 +249,7 @@ public class MenuPrincipalFrame extends JFrame {
         btn.setContentAreaFilled(false);
         btn.setOpaque(true);
         btn.setFocusPainted(false);
-        btn.addActionListener(e -> mostrar(modulo));
+        btn.addActionListener(e -> accion.run());
         btn.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
@@ -275,6 +299,24 @@ public class MenuPrincipalFrame extends JFrame {
     /**
      * Cierra la sesión y vuelve al login, previa confirmación.
      */
+    /**
+     * Abre la ventana de registros eliminados (solo administrador).
+     */
+    private void abrirEliminados() {
+        if (Sesion.esAdministrador()) {
+            new EliminadosDialog(this).setVisible(true);
+        }
+    }
+
+    /**
+     * Abre la ventana de configuración de multas (solo administrador).
+     */
+    private void abrirConfiguracionMultas() {
+        if (Sesion.esAdministrador()) {
+            new ConfiguracionMultaDialog(this).setVisible(true);
+        }
+    }
+
     private void cerrarSesion() {
         int op = JOptionPane.showConfirmDialog(this, "¿Desea cerrar la sesión?",
                 "Cerrar sesión", JOptionPane.YES_NO_OPTION);

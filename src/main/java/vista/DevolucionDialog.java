@@ -8,9 +8,9 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -25,10 +25,12 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import modelo.ConfiguracionMulta;
 import modelo.Devolucion;
 import modelo.Prestamo;
 import util.Fechas;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Formulario modal para registrar (C) o modificar (U) una devolución.
@@ -131,9 +133,9 @@ public class DevolucionDialog extends JDialog {
         JPanel norte = new JPanel(new BorderLayout());
         norte.setBorder(BorderFactory.createEmptyBorder(12, 20, 0, 20));
         norte.add(Estilos.titulo(getTitle()), BorderLayout.NORTH);
-        norte.add(new JLabel("Multa: $" + DevolucionController.MULTA_POR_DIA + " por día de retraso, + $"
-                + DevolucionController.RECARGO_DANADO + " si está dañado, + $"
-                + DevolucionController.RECARGO_PERDIDO + " si se perdió."), BorderLayout.SOUTH);
+        Resultado<ConfiguracionMulta> tarifas = controller.cargarTarifas();
+        norte.add(new JLabel(tarifas.getDatos().descripcion()), BorderLayout.SOUTH);
+        mostrarError(tarifas);
 
         getContentPane().setLayout(new BorderLayout());
         add(norte, BorderLayout.NORTH);
@@ -169,19 +171,32 @@ public class DevolucionDialog extends JDialog {
      * préstamo de la devolución al modificar.
      */
     private void cargarPrestamos() {
-        try {
-            if (devolucion == null) {
-                cboPrestamo.addItem(SELECCIONE);
-                for (Prestamo p : controller.listarPrestamosPendientes()) {
-                    cboPrestamo.addItem(p);
-                }
-            } else {
-                cboPrestamo.addItem(controller.obtenerPrestamo(devolucion.getIdPrestamo()));
-                cboPrestamo.setEnabled(false);
+        if (devolucion == null) {
+            cboPrestamo.addItem(SELECCIONE);
+            Resultado<List<Prestamo>> pendientes = controller.listarPrestamosPendientes();
+            for (Prestamo p : pendientes.getDatos()) {
+                cboPrestamo.addItem(p);
             }
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this, "No se pudo cargar los préstamos: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+            mostrarError(pendientes);
+        } else {
+            Resultado<Prestamo> prestamo = controller.obtenerPrestamo(devolucion.getIdPrestamo());
+            if (prestamo.getDatos() != null) {
+                cboPrestamo.addItem(prestamo.getDatos());
+            }
+            cboPrestamo.setEnabled(false);
+            mostrarError(prestamo);
+        }
+    }
+
+    /**
+     * Muestra el mensaje de un resultado con error (no hace nada si fue
+     * exitoso).
+     *
+     * @param resultado resultado devuelto por el controlador
+     */
+    private void mostrarError(Resultado<?> resultado) {
+        if (!resultado.isExitosa()) {
+            JOptionPane.showMessageDialog(this, resultado.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 

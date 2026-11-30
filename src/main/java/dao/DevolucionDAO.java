@@ -34,13 +34,14 @@ public class DevolucionDAO {
 
     private static final String ORDEN = " ORDER BY d.fecha_devolucion DESC, d.id_devolucion DESC";
 
-    private static final String SQL_LISTAR = SELECT_BASE + ORDEN;
+    private static final String SQL_LISTAR = SELECT_BASE + "WHERE d.eliminado = FALSE" + ORDEN;
 
     private static final String SQL_BUSCAR = SELECT_BASE
-            + "WHERE l.titulo LIKE ? OR r.nombres LIKE ? OR r.apellidos LIKE ? OR d.estado_libro LIKE ?"
+            + "WHERE d.eliminado = FALSE AND (l.titulo LIKE ? OR r.nombres LIKE ? OR r.apellidos LIKE ? "
+            + "OR d.estado_libro LIKE ?)"
             + ORDEN;
 
-    private static final String SQL_OBTENER = SELECT_BASE + "WHERE d.id_devolucion = ?";
+    private static final String SQL_OBTENER = SELECT_BASE + "WHERE d.id_devolucion = ? AND d.eliminado = FALSE";
 
     private static final String SQL_INSERTAR =
             "INSERT INTO devolucion (id_prestamo, fecha_devolucion, estado_libro, dias_retraso, multa, "
@@ -48,10 +49,11 @@ public class DevolucionDAO {
 
     private static final String SQL_ACTUALIZAR =
             "UPDATE devolucion SET fecha_devolucion = ?, estado_libro = ?, dias_retraso = ?, multa = ?, "
-            + "observacion = ? WHERE id_devolucion = ?";
+            + "observacion = ? WHERE id_devolucion = ? AND eliminado = FALSE";
 
     private static final String SQL_ELIMINAR =
-            "DELETE FROM devolucion WHERE id_devolucion = ?";
+            "UPDATE devolucion SET eliminado = TRUE, fecha_eliminacion = NOW(), eliminado_por = ? "
+            + "WHERE id_devolucion = ? AND eliminado = FALSE";
 
     private static final String SQL_PRESTAMO_DEVUELTO =
             "UPDATE prestamo SET estado = 'DEVUELTO' WHERE id_prestamo = ?";
@@ -67,7 +69,7 @@ public class DevolucionDAO {
             "UPDATE libro SET stock = stock - 1 WHERE id_libro = ? AND stock > 0";
 
     private static final String SQL_EXISTE_PRESTAMO =
-            "SELECT COUNT(*) FROM devolucion WHERE id_prestamo = ?";
+            "SELECT COUNT(*) FROM devolucion WHERE id_prestamo = ? AND eliminado = FALSE";
 
     /**
      * Crea el DAO de devoluciones.
@@ -218,21 +220,24 @@ public class DevolucionDAO {
     }
 
     /**
-     * Elimina una devolución: el préstamo vuelve a ACTIVO o VENCIDO y, si el
-     * ejemplar había vuelto al stock, se descuenta otra vez.
+     * Elimina una devolución con borrado lógico (queda marcada como
+     * eliminada, con la fecha y el usuario): el préstamo vuelve a ACTIVO o
+     * VENCIDO y, si el ejemplar había vuelto al stock, se descuenta otra vez.
      *
      * @param d devolución a eliminar
      * @param idLibro libro del préstamo
      * @param restarStock {@code true} si hay que descontar el ejemplar
+     * @param usuario nombre del usuario que elimina
      * @return {@code true} si se eliminó; {@code false} si no había stock
      * para descontar (no se guarda nada)
      * @throws SQLException si ocurre un error con la base de datos
      */
-    public boolean eliminar(Devolucion d, int idLibro, boolean restarStock) throws SQLException {
+    public boolean eliminar(Devolucion d, int idLibro, boolean restarStock, String usuario)
+            throws SQLException {
         try (Connection cn = Conexion.getConexion()) {
             cn.setAutoCommit(false);
             try {
-                boolean ok = ejecutar(cn, SQL_ELIMINAR, d.getIdDevolucion()) == 1
+                boolean ok = marcarEliminado(cn, usuario, d.getIdDevolucion()) == 1
                         && ejecutar(cn, SQL_PRESTAMO_PENDIENTE, d.getIdPrestamo()) == 1;
                 if (ok && restarStock) {
                     ok = ejecutar(cn, SQL_RESTAR_STOCK, idLibro) == 1;
@@ -263,6 +268,24 @@ public class DevolucionDAO {
             return ejecutar(cn, SQL_RESTAR_STOCK, idLibro) == 1;
         }
         return true;
+    }
+
+    /**
+     * Marca un registro como eliminado (borrado lógico) dentro de la
+     * transacción.
+     *
+     * @param cn conexión de la transacción
+     * @param usuario nombre del usuario que elimina
+     * @param id identificador del registro
+     * @return filas afectadas
+     * @throws SQLException si falla la sentencia
+     */
+    private int marcarEliminado(Connection cn, String usuario, int id) throws SQLException {
+        try (PreparedStatement ps = cn.prepareStatement(SQL_ELIMINAR)) {
+            ps.setString(1, usuario);
+            ps.setInt(2, id);
+            return ps.executeUpdate();
+        }
     }
 
     /**

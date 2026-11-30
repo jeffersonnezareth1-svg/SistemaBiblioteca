@@ -12,6 +12,11 @@ package modelo;
  */
 public class Usuario {
 
+    /** Rol con acceso a las opciones de administración. */
+    public static final String ADMINISTRADOR = "ADMINISTRADOR";
+    /** Rol de uso diario del sistema. */
+    public static final String BIBLIOTECARIO = "BIBLIOTECARIO";
+
     /** Identificador único (clave primaria). */
     private int idUsuario;
 
@@ -138,5 +143,14 @@ public class Usuario {
      */
     public void setActivo(boolean activo) {
         this.activo = activo;
+    }
+
+    /**
+     * Indica si el usuario tiene rol de administrador.
+     *
+     * @return {@code true} si el rol es {@link #ADMINISTRADOR}
+     */
+    public boolean esAdministrador() {
+        return ADMINISTRADOR.equals(rol);
     }
 }

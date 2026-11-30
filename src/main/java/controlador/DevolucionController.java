@@ -2,16 +2,23 @@ package controlador;
 
 import dao.DevolucionDAO;
 import dao.PrestamoDAO;
+import dao.ConfiguracionMultaDAO;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
+import modelo.ConfiguracionMulta;
 import modelo.Devolucion;
 import modelo.Prestamo;
 import util.Fechas;
+import util.ErrorBD;
 import util.Respuesta;
+import util.Resultado;
+import util.Sesion;
 
 /**
  * Controlador del módulo Devolución (depende de Préstamo).
@@ -21,9 +28,10 @@ import util.Respuesta;
  * <ul>
  * <li>Solo se devuelve un préstamo ACTIVO o VENCIDO que no tenga devolución.</li>
  * <li>La fecha de devolución no puede ser futura ni anterior al préstamo.</li>
- * <li>Multa: {@link #MULTA_POR_DIA} por día de retraso, más
- * {@link #RECARGO_DANADO} si el libro vuelve dañado o
- * {@link #RECARGO_PERDIDO} si se perdió.</li>
+ * <li>Multa: valor por día de retraso, más un recargo si el libro vuelve
+ * dañado o se perdió. Los valores se leen de la tabla
+ * {@code configuracion_multa}, que el administrador cambia en
+ * {@link ConfiguracionMultaController}.</li>
  * <li>Si el libro se perdió, el ejemplar no vuelve al stock.</li>
  * </ul>
  *
@@ -43,13 +51,6 @@ public class DevolucionController {
     public static final List<String> ESTADOS_LIBRO =
             Arrays.asList(Devolucion.BUENO, Devolucion.DANADO, Devolucion.PERDIDO);
 
-    /** Multa por cada día de retraso (USD). */
-    public static final BigDecimal MULTA_POR_DIA = new BigDecimal("0.50");
-    /** Recargo si el libro vuelve dañado (USD). */
-    public static final BigDecimal RECARGO_DANADO = new BigDecimal("5.00");
-    /** Recargo si el libro se perdió (USD). */
-    public static final BigDecimal RECARGO_PERDIDO = new BigDecimal("20.00");
-
     /** Nombre del campo préstamo en el formulario. */
     public static final String CAMPO_PRESTAMO = "prestamo";
     /** Nombre del campo fecha de devolución en el formulario. */
@@ -61,12 +62,16 @@ public class DevolucionController {
 
     private final DevolucionDAO dao;
     private final PrestamoDAO prestamoDao;
+    private final ConfiguracionMultaDAO configuracionDao;
+
+    /** Tarifas con las que se calcula la multa (se leen de la base). */
+    private ConfiguracionMulta tarifas = new ConfiguracionMulta();
 
     /**
      * Crea el controlador con los DAO reales.
      */
     public DevolucionController() {
-        this(new DevolucionDAO(), new PrestamoDAO());
+        this(new DevolucionDAO(), new PrestamoDAO(), new ConfiguracionMultaDAO());
     }
 
     /**
@@ -74,20 +79,60 @@ public class DevolucionController {
      *
      * @param dao DAO de devoluciones
      * @param prestamoDao DAO de préstamos
+     * @param configuracionDao DAO de la configuración de multas
      */
-    public DevolucionController(DevolucionDAO dao, PrestamoDAO prestamoDao) {
+    public DevolucionController(DevolucionDAO dao, PrestamoDAO prestamoDao,
+            ConfiguracionMultaDAO configuracionDao) {
         this.dao = dao;
         this.prestamoDao = prestamoDao;
+        this.configuracionDao = configuracionDao;
+    }
+
+    /**
+     * Lee de la base las tarifas de multa vigentes y las usa en los cálculos
+     * siguientes.
+     *
+     * @return resultado con las tarifas; si no se pudieron leer, se siguen
+     * usando las últimas conocidas
+     */
+    public Resultado<ConfiguracionMulta> cargarTarifas() {
+        try {
+            tarifas = configuracionDao.obtener();
+            return Resultado.ok(tarifas);
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("leer la configuración de multas", e), tarifas);
+        }
+    }
+
+    /**
+     * Devuelve las tarifas que se están usando para calcular la multa.
+     *
+     * @return tarifas actuales
+     */
+    public ConfiguracionMulta getTarifas() {
+        return tarifas;
+    }
+
+    /**
+     * Cambia las tarifas usadas en el cálculo (útil en pruebas unitarias).
+     *
+     * @param tarifas tarifas a usar
+     */
+    public void setTarifas(ConfiguracionMulta tarifas) {
+        this.tarifas = tarifas;
     }
 
     /**
      * Lista todas las devoluciones.
      *
-     * @return lista de devoluciones
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con lista de devoluciones, o el mensaje de error
      */
-    public List<Devolucion> listarDevoluciones() throws SQLException {
-        return dao.listar();
+    public Resultado<List<Devolucion>> listarDevoluciones() {
+        try {
+            return Resultado.ok(dao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar las devoluciones", e), new ArrayList<>());
+        }
     }
 
     /**
@@ -95,36 +140,45 @@ public class DevolucionController {
      * está vacío devuelve todas.
      *
      * @param texto texto a buscar
-     * @return devoluciones que coinciden
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con devoluciones que coinciden, o el mensaje de error
      */
-    public List<Devolucion> buscarDevoluciones(String texto) throws SQLException {
-        if (texto == null || texto.isBlank()) {
-            return dao.listar();
+    public Resultado<List<Devolucion>> buscarDevoluciones(String texto) {
+        try {
+            if (texto == null || texto.isBlank()) {
+                return Resultado.ok(dao.listar());
+            }
+            return Resultado.ok(dao.buscar(texto.trim()));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar las devoluciones", e), new ArrayList<>());
         }
-        return dao.buscar(texto.trim());
     }
 
     /**
      * Lista los préstamos pendientes de devolución, para el combo del
      * formulario.
      *
-     * @return préstamos ACTIVO o VENCIDO sin devolución
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con préstamos ACTIVO o VENCIDO sin devolución, o el mensaje de error
      */
-    public List<Prestamo> listarPrestamosPendientes() throws SQLException {
-        return prestamoDao.listarPendientes();
+    public Resultado<List<Prestamo>> listarPrestamosPendientes() {
+        try {
+            return Resultado.ok(prestamoDao.listarPendientes());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los préstamos pendientes", e), new ArrayList<>());
+        }
     }
 
     /**
      * Obtiene un préstamo por su id (para mostrarlo al modificar).
      *
      * @param idPrestamo identificador del préstamo
-     * @return el préstamo o {@code null}
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con el préstamo o {@code null}, o el mensaje de error
      */
-    public Prestamo obtenerPrestamo(int idPrestamo) throws SQLException {
-        return prestamoDao.obtenerPorId(idPrestamo);
+    public Resultado<Prestamo> obtenerPrestamo(int idPrestamo) {
+        try {
+            return Resultado.ok(prestamoDao.obtenerPorId(idPrestamo));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("consultar el préstamo", e), null);
+        }
     }
 
     /**
@@ -152,6 +206,7 @@ public class DevolucionController {
             if (!validacion.isExitosa()) {
                 return validacion;
             }
+            tarifas = configuracionDao.obtener();
             Devolucion d = crearDevolucion(0, p, fechaDevolucion, estadoLibro, observacion);
             boolean vuelveAlStock = !Devolucion.PERDIDO.equals(d.getEstadoLibro());
             if (dao.insertar(d, p.getIdLibro(), vuelveAlStock)) {
@@ -160,7 +215,7 @@ public class DevolucionController {
             }
             return Respuesta.error("No se pudo registrar la devolución");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("registrar la devolución", e));
         }
     }
 
@@ -189,6 +244,7 @@ public class DevolucionController {
             if (!validacion.isExitosa()) {
                 return validacion;
             }
+            tarifas = configuracionDao.obtener();
             Devolucion d = crearDevolucion(idDevolucion, p, fechaDevolucion, estadoLibro, observacion);
             int ajuste = calcularAjusteStock(actual.getEstadoLibro(), d.getEstadoLibro());
             if (dao.actualizar(d, p.getIdLibro(), ajuste)) {
@@ -196,7 +252,7 @@ public class DevolucionController {
             }
             return Respuesta.error("No se pudo actualizar: el libro no tiene ejemplares para descontar");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("actualizar la devolución", e));
         }
     }
 
@@ -218,12 +274,12 @@ public class DevolucionController {
             }
             Prestamo p = prestamoDao.obtenerPorId(d.getIdPrestamo());
             boolean restarStock = !Devolucion.PERDIDO.equals(d.getEstadoLibro());
-            if (dao.eliminar(d, p.getIdLibro(), restarStock)) {
+            if (dao.eliminar(d, p.getIdLibro(), restarStock, Sesion.nombreUsuario())) {
                 return Respuesta.ok("Devolución eliminada. El préstamo vuelve a estar pendiente");
             }
             return Respuesta.error("No se puede eliminar: el ejemplar ya se volvió a prestar (stock 0)");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("eliminar la devolución", e));
         }
     }
 
@@ -351,21 +407,21 @@ public class DevolucionController {
     }
 
     /**
-     * Calcula la multa: días de retraso por {@link #MULTA_POR_DIA}, más el
-     * recargo según el estado del libro.
+     * Calcula la multa con las tarifas vigentes: días de retraso por el
+     * valor por día, más el recargo según el estado del libro.
      *
      * @param diasRetraso días de retraso (0 o más)
      * @param estadoLibro BUENO, DANADO o PERDIDO
      * @return multa en dólares con 2 decimales
      */
     public BigDecimal calcularMulta(int diasRetraso, String estadoLibro) {
-        BigDecimal multa = MULTA_POR_DIA.multiply(BigDecimal.valueOf(diasRetraso));
+        BigDecimal multa = tarifas.getMultaPorDia().multiply(BigDecimal.valueOf(diasRetraso));
         if (Devolucion.DANADO.equals(estadoLibro)) {
-            multa = multa.add(RECARGO_DANADO);
+            multa = multa.add(tarifas.getRecargoDanado());
         } else if (Devolucion.PERDIDO.equals(estadoLibro)) {
-            multa = multa.add(RECARGO_PERDIDO);
+            multa = multa.add(tarifas.getRecargoPerdido());
         }
-        return multa.setScale(2);
+        return multa.setScale(2, RoundingMode.HALF_UP);
     }
 
     /**

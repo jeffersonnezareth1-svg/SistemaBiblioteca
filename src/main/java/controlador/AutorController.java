@@ -3,11 +3,15 @@ package controlador;
 import dao.AutorDAO;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import modelo.Autor;
 import util.Fechas;
+import util.ErrorBD;
 import util.Respuesta;
+import util.Resultado;
+import util.Sesion;
 
 /**
  * Controlador del módulo Autor.
@@ -66,11 +70,14 @@ public class AutorController {
     /**
      * Lista todos los autores.
      *
-     * @return lista de autores
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con lista de autores, o el mensaje de error
      */
-    public List<Autor> listarAutores() throws SQLException {
-        return dao.listar();
+    public Resultado<List<Autor>> listarAutores() {
+        try {
+            return Resultado.ok(dao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los autores", e), new ArrayList<>());
+        }
     }
 
     /**
@@ -78,14 +85,17 @@ public class AutorController {
      * vacío devuelve todos.
      *
      * @param texto texto a buscar
-     * @return autores que coinciden
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con autores que coinciden, o el mensaje de error
      */
-    public List<Autor> buscarAutores(String texto) throws SQLException {
-        if (texto == null || texto.isBlank()) {
-            return dao.listar();
+    public Resultado<List<Autor>> buscarAutores(String texto) {
+        try {
+            if (texto == null || texto.isBlank()) {
+                return Resultado.ok(dao.listar());
+            }
+            return Resultado.ok(dao.buscar(texto.trim()));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los autores", e), new ArrayList<>());
         }
-        return dao.buscar(texto.trim());
     }
 
     /**
@@ -114,7 +124,7 @@ public class AutorController {
             }
             return Respuesta.error("No se pudo registrar el autor");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("registrar el autor", e));
         }
     }
 
@@ -148,7 +158,7 @@ public class AutorController {
             }
             return Respuesta.error("El autor ya no existe en la base de datos");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("actualizar el autor", e));
         }
     }
 
@@ -166,12 +176,12 @@ public class AutorController {
             if (dao.obtenerPorId(idAutor) == null) {
                 return Respuesta.error("El autor no existe");
             }
-            if (dao.eliminar(idAutor)) {
+            if (dao.eliminar(idAutor, Sesion.nombreUsuario())) {
                 return Respuesta.ok("Autor eliminado correctamente");
             }
             return Respuesta.error("No se pudo eliminar el autor");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("eliminar el autor", e));
         }
     }
 

@@ -10,6 +10,15 @@
 --   lector      -> módulo independiente
 --   prestamo    -> depende de libro y lector
 --   devolucion  -> depende de prestamo
+--   configuracion_multa -> valores de las multas (solo el administrador
+--                          los cambia desde el sistema)
+--
+-- Borrado lógico: libro, autor, lector, prestamo y devolucion no se borran
+-- físicamente. Al eliminar se marca eliminado = TRUE y se guarda la fecha y
+-- el usuario que eliminó (en libro también el motivo). El administrador
+-- puede ver estos registros en "Administración > Registros eliminados".
+-- Las reglas de "valor único" (ISBN, cédula, correo, una devolución por
+-- préstamo) las valida el sistema solo entre los registros no eliminados.
 --
 -- Usuarios de prueba (contraseña en texto plano solo como referencia):
 --   admin          / Admin123
@@ -49,13 +58,18 @@ CREATE TABLE usuario (
 -- ---------------------------------------------------------------------
 CREATE TABLE libro (
     id_libro          INT AUTO_INCREMENT PRIMARY KEY,
-    isbn              VARCHAR(13)  NOT NULL UNIQUE,
+    isbn              VARCHAR(13)  NOT NULL,
     titulo            VARCHAR(150) NOT NULL,
     editorial         VARCHAR(100) NOT NULL,
     anio_publicacion  INT          NOT NULL,
     genero            VARCHAR(30)  NOT NULL,
     numero_paginas    INT          NOT NULL,
     stock             INT          NOT NULL DEFAULT 0,
+    eliminado         BOOLEAN      NOT NULL DEFAULT FALSE,
+    fecha_eliminacion DATETIME     NULL,
+    eliminado_por     VARCHAR(30)  NULL,
+    motivo_eliminacion VARCHAR(255) NULL,
+    INDEX idx_libro_isbn (isbn),
     CONSTRAINT chk_libro_paginas CHECK (numero_paginas BETWEEN 1 AND 5000),
     CONSTRAINT chk_libro_stock   CHECK (stock BETWEEN 0 AND 500)
 ) ENGINE = InnoDB;
@@ -69,7 +83,10 @@ CREATE TABLE autor (
     apellidos         VARCHAR(60)  NOT NULL,
     nacionalidad      VARCHAR(50)  NOT NULL,
     fecha_nacimiento  DATE         NULL,
-    biografia         VARCHAR(255) NULL
+    biografia         VARCHAR(255) NULL,
+    eliminado         BOOLEAN      NOT NULL DEFAULT FALSE,
+    fecha_eliminacion DATETIME     NULL,
+    eliminado_por     VARCHAR(30)  NULL
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -77,13 +94,18 @@ CREATE TABLE autor (
 -- ---------------------------------------------------------------------
 CREATE TABLE lector (
     id_lector  INT AUTO_INCREMENT PRIMARY KEY,
-    cedula     CHAR(10)     NOT NULL UNIQUE,
+    cedula     CHAR(10)     NOT NULL,
     nombres    VARCHAR(60)  NOT NULL,
     apellidos  VARCHAR(60)  NOT NULL,
-    correo     VARCHAR(100) NOT NULL UNIQUE,
+    correo     VARCHAR(100) NOT NULL,
     telefono   VARCHAR(10)  NOT NULL,
     direccion  VARCHAR(150) NULL,
-    estado     ENUM('ACTIVO', 'SUSPENDIDO') NOT NULL DEFAULT 'ACTIVO'
+    estado     ENUM('ACTIVO', 'SUSPENDIDO') NOT NULL DEFAULT 'ACTIVO',
+    eliminado         BOOLEAN      NOT NULL DEFAULT FALSE,
+    fecha_eliminacion DATETIME     NULL,
+    eliminado_por     VARCHAR(30)  NULL,
+    INDEX idx_lector_cedula (cedula),
+    INDEX idx_lector_correo (correo)
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -97,23 +119,48 @@ CREATE TABLE prestamo (
     fecha_limite    DATE NOT NULL,
     estado          ENUM('ACTIVO', 'DEVUELTO', 'VENCIDO') NOT NULL DEFAULT 'ACTIVO',
     observacion     VARCHAR(255) NULL,
+    eliminado         BOOLEAN      NOT NULL DEFAULT FALSE,
+    fecha_eliminacion DATETIME     NULL,
+    eliminado_por     VARCHAR(30)  NULL,
     CONSTRAINT fk_prestamo_libro  FOREIGN KEY (id_libro)  REFERENCES libro (id_libro),
     CONSTRAINT fk_prestamo_lector FOREIGN KEY (id_lector) REFERENCES lector (id_lector),
     CONSTRAINT chk_prestamo_fechas CHECK (fecha_limite >= fecha_prestamo)
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- Tabla: devolucion (depende de prestamo; un préstamo tiene una devolución)
+-- Tabla: devolucion (depende de prestamo; un préstamo tiene una sola
+-- devolución no eliminada, regla que valida el sistema)
 -- ---------------------------------------------------------------------
 CREATE TABLE devolucion (
     id_devolucion     INT AUTO_INCREMENT PRIMARY KEY,
-    id_prestamo       INT           NOT NULL UNIQUE,
+    id_prestamo       INT           NOT NULL,
     fecha_devolucion  DATE          NOT NULL,
     estado_libro      ENUM('BUENO', 'DANADO', 'PERDIDO') NOT NULL DEFAULT 'BUENO',
     dias_retraso      INT           NOT NULL DEFAULT 0,
     multa             DECIMAL(8, 2) NOT NULL DEFAULT 0.00,
     observacion       VARCHAR(255)  NULL,
+    eliminado         BOOLEAN      NOT NULL DEFAULT FALSE,
+    fecha_eliminacion DATETIME     NULL,
+    eliminado_por     VARCHAR(30)  NULL,
     CONSTRAINT fk_devolucion_prestamo FOREIGN KEY (id_prestamo) REFERENCES prestamo (id_prestamo)
+) ENGINE = InnoDB;
+
+-- ---------------------------------------------------------------------
+-- Tabla: configuracion_multa (una sola fila, id = 1)
+-- Valores que usa el módulo Devolución para calcular la multa:
+--   multa = dias_retraso * multa_por_dia (+ recargo si el libro vuelve
+--   dañado o se perdió).
+-- ---------------------------------------------------------------------
+CREATE TABLE configuracion_multa (
+    id_configuracion  INT           PRIMARY KEY,
+    multa_por_dia     DECIMAL(8, 2) NOT NULL,
+    recargo_danado    DECIMAL(8, 2) NOT NULL,
+    recargo_perdido   DECIMAL(8, 2) NOT NULL,
+    fecha_actualizacion DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_por   VARCHAR(30)   NULL,
+    CONSTRAINT chk_config_una_fila CHECK (id_configuracion = 1),
+    CONSTRAINT chk_config_valores  CHECK (multa_por_dia >= 0 AND recargo_danado >= 0
+                                          AND recargo_perdido >= 0)
 ) ENGINE = InnoDB;
 
 -- =====================================================================
@@ -129,7 +176,7 @@ INSERT INTO usuario (nombre_usuario, contrasena, nombres, rol, activo) VALUES
 ('invitado',      SHA2('Invitado123', 256), 'Usuario Inactivo',          'BIBLIOTECARIO', FALSE);
 
 -- ---------------------------------------------------------------------
--- Libros (id 1 a 15). El stock es la cantidad de ejemplares disponibles
+-- Libros (id 1 a 15 activos; el 16 está eliminado). El stock es la cantidad de ejemplares disponibles
 -- en este momento (ya descontados los préstamos activos y vencidos).
 -- ---------------------------------------------------------------------
 INSERT INTO libro (isbn, titulo, editorial, anio_publicacion, genero, numero_paginas, stock) VALUES
@@ -148,6 +195,12 @@ INSERT INTO libro (isbn, titulo, editorial, anio_publicacion, genero, numero_pag
 ('9788420674209', 'La ciudad y los perros',          'Alfaguara',            1963, 'Novela',     480, 2),
 ('9780131103627', 'The C Programming Language',      'Prentice Hall',        1988, 'Tecnología', 272, 2),
 ('9788408163435', 'El origen de las especies',       'Planeta',              1859, 'Ciencia',    512, 1);
+
+-- Libro 16: ejemplo de libro eliminado (borrado lógico) con su motivo.
+INSERT INTO libro (isbn, titulo, editorial, anio_publicacion, genero, numero_paginas, stock,
+                   eliminado, fecha_eliminacion, eliminado_por, motivo_eliminacion) VALUES
+('9788437601120', 'Rayuela', 'Cátedra', 1963, 'Novela', 640, 0,
+ TRUE, NOW() - INTERVAL 2 DAY, 'admin', 'Ejemplar deteriorado, se dio de baja del inventario');
 
 -- ---------------------------------------------------------------------
 -- Autores (id 1 a 10)
@@ -206,3 +259,11 @@ INSERT INTO devolucion (id_prestamo, fecha_devolucion, estado_libro, dias_retras
 (4, CURDATE() - INTERVAL 20 DAY, 'BUENO',   3, 1.50,  'Devuelto con 3 días de retraso'),
 (5, CURDATE() - INTERVAL 8 DAY,  'DANADO',  0, 5.00,  'Portada rota'),
 (7, CURDATE() - INTERVAL 30 DAY, 'PERDIDO', 3, 21.50, 'El lector reportó la pérdida');
+
+-- ---------------------------------------------------------------------
+-- Configuración de multas inicial: $0.50 por día de retraso,
+-- + $5.00 si el libro vuelve dañado, + $20.00 si se perdió.
+-- ---------------------------------------------------------------------
+INSERT INTO configuracion_multa (id_configuracion, multa_por_dia, recargo_danado, recargo_perdido,
+                                 actualizado_por) VALUES
+(1, 0.50, 5.00, 20.00, 'admin');

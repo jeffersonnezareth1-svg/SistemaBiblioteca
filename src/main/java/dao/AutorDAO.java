@@ -26,15 +26,15 @@ public class AutorDAO {
             "id_autor, nombres, apellidos, nacionalidad, fecha_nacimiento, biografia";
 
     private static final String SQL_LISTAR =
-            "SELECT " + COLUMNAS + " FROM autor ORDER BY apellidos, nombres";
+            "SELECT " + COLUMNAS + " FROM autor WHERE eliminado = FALSE ORDER BY apellidos, nombres";
 
     private static final String SQL_BUSCAR =
             "SELECT " + COLUMNAS + " FROM autor "
-            + "WHERE nombres LIKE ? OR apellidos LIKE ? OR nacionalidad LIKE ? "
+            + "WHERE eliminado = FALSE AND (nombres LIKE ? OR apellidos LIKE ? OR nacionalidad LIKE ?) "
             + "ORDER BY apellidos, nombres";
 
     private static final String SQL_OBTENER =
-            "SELECT " + COLUMNAS + " FROM autor WHERE id_autor = ?";
+            "SELECT " + COLUMNAS + " FROM autor WHERE id_autor = ? AND eliminado = FALSE";
 
     private static final String SQL_INSERTAR =
             "INSERT INTO autor (nombres, apellidos, nacionalidad, fecha_nacimiento, biografia) "
@@ -42,14 +42,15 @@ public class AutorDAO {
 
     private static final String SQL_ACTUALIZAR =
             "UPDATE autor SET nombres = ?, apellidos = ?, nacionalidad = ?, fecha_nacimiento = ?, "
-            + "biografia = ? WHERE id_autor = ?";
+            + "biografia = ? WHERE id_autor = ? AND eliminado = FALSE";
 
     private static final String SQL_ELIMINAR =
-            "DELETE FROM autor WHERE id_autor = ?";
+            "UPDATE autor SET eliminado = TRUE, fecha_eliminacion = NOW(), eliminado_por = ? "
+            + "WHERE id_autor = ? AND eliminado = FALSE";
 
     private static final String SQL_EXISTE_NOMBRE =
             "SELECT COUNT(*) FROM autor WHERE LOWER(nombres) = LOWER(?) "
-            + "AND LOWER(apellidos) = LOWER(?) AND id_autor <> ?";
+            + "AND LOWER(apellidos) = LOWER(?) AND id_autor <> ? AND eliminado = FALSE";
 
     /**
      * Crea el DAO de autores.
@@ -140,16 +141,19 @@ public class AutorDAO {
     }
 
     /**
-     * Elimina un autor.
+     * Elimina un autor con borrado lógico: la fila se conserva marcada como
+     * eliminada, con la fecha y el usuario.
      *
      * @param idAutor identificador del autor
-     * @return {@code true} si se eliminó una fila
+     * @param usuario nombre del usuario que elimina
+     * @return {@code true} si se marcó una fila
      * @throws SQLException si ocurre un error con la base de datos
      */
-    public boolean eliminar(int idAutor) throws SQLException {
+    public boolean eliminar(int idAutor, String usuario) throws SQLException {
         try (Connection cn = Conexion.getConexion();
                 PreparedStatement ps = cn.prepareStatement(SQL_ELIMINAR)) {
-            ps.setInt(1, idAutor);
+            ps.setString(1, usuario);
+            ps.setInt(2, idAutor);
             return ps.executeUpdate() == 1;
         }
     }

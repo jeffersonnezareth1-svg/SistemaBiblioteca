@@ -5,7 +5,6 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -22,6 +21,7 @@ import javax.swing.table.DefaultTableModel;
 import modelo.Prestamo;
 import util.Fechas;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Panel principal del módulo Préstamo: tabla de préstamos con búsqueda (R)
@@ -34,7 +34,7 @@ import util.Respuesta;
 public class PrestamoCRUDPanel extends JPanel implements Recargable {
 
     private static final String[] COLUMNAS = {
-        "N°", "Libro", "Lector", "Fecha préstamo", "Fecha límite", "Estado", "Observación"};
+        "Libro", "Lector", "Fecha préstamo", "Fecha límite", "Estado", "Observación"};
 
     /** Controlador que valida y ejecuta las operaciones. */
     private final PrestamoController controller = new PrestamoController();
@@ -65,7 +65,7 @@ public class PrestamoCRUDPanel extends JPanel implements Recargable {
 
         @Override
         public Class<?> getColumnClass(int columna) {
-            return columna == 0 ? Integer.class : String.class;
+            return String.class;
         }
     };
     /** Tabla con los préstamos. */
@@ -92,10 +92,9 @@ public class PrestamoCRUDPanel extends JPanel implements Recargable {
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tabla.setAutoCreateRowSorter(true);
         tabla.setRowHeight(24);
-        tabla.getColumnModel().getColumn(0).setPreferredWidth(40);
-        tabla.getColumnModel().getColumn(1).setPreferredWidth(220);
-        tabla.getColumnModel().getColumn(2).setPreferredWidth(170);
-        tabla.getColumnModel().getColumn(6).setPreferredWidth(170);
+        tabla.getColumnModel().getColumn(0).setPreferredWidth(220);
+        tabla.getColumnModel().getColumn(1).setPreferredWidth(170);
+        tabla.getColumnModel().getColumn(5).setPreferredWidth(170);
         tabla.setDefaultRenderer(String.class, new EstadoRenderer());
 
         JPanel norte = new JPanel(new BorderLayout());
@@ -156,17 +155,16 @@ public class PrestamoCRUDPanel extends JPanel implements Recargable {
      * @param texto texto a buscar, o {@code null} para listar todos
      */
     private void cargarPrestamos(String texto) {
-        try {
-            List<Prestamo> prestamos = controller.buscarPrestamos(texto);
-            llenarTabla(prestamos);
-            if (prestamos.isEmpty() && texto != null && !texto.isBlank()) {
-                JOptionPane.showMessageDialog(this, "No se encontraron préstamos con: " + texto.trim(),
-                        "Buscar", JOptionPane.INFORMATION_MESSAGE);
-            }
-        } catch (SQLException e) {
-            llenarTabla(new ArrayList<>());
-            JOptionPane.showMessageDialog(this, "No se pudo cargar los préstamos: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+        Resultado<List<Prestamo>> resultado = controller.buscarPrestamos(texto);
+        llenarTabla(resultado.getDatos());
+        if (!resultado.isExitosa()) {
+            JOptionPane.showMessageDialog(this, resultado.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        List<Prestamo> prestamos = resultado.getDatos();
+        if (prestamos.isEmpty() && texto != null && !texto.isBlank()) {
+            JOptionPane.showMessageDialog(this, "No se encontraron préstamos con: " + texto.trim(),
+                    "Buscar", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -180,7 +178,7 @@ public class PrestamoCRUDPanel extends JPanel implements Recargable {
         prestamosMostrados.addAll(prestamos);
         modelo.setRowCount(0);
         for (Prestamo p : prestamos) {
-            modelo.addRow(new Object[]{p.getIdPrestamo(), p.getTituloLibro(), p.getNombreLector(),
+            modelo.addRow(new Object[]{p.getTituloLibro(), p.getNombreLector(),
                 Fechas.formatear(p.getFechaPrestamo()), Fechas.formatear(p.getFechaLimite()),
                 p.getEstado(), p.getObservacion() == null ? "" : p.getObservacion()});
         }
@@ -237,8 +235,8 @@ public class PrestamoCRUDPanel extends JPanel implements Recargable {
             return;
         }
         int op = JOptionPane.showConfirmDialog(this,
-                "¿Desea eliminar el préstamo N° " + prestamo.getIdPrestamo()
-                + " del libro \"" + prestamo.getTituloLibro() + "\"?",
+                "¿Desea eliminar el préstamo del libro \"" + prestamo.getTituloLibro()
+                + "\" a " + prestamo.getNombreLector() + "?",
                 "Confirmar eliminación", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (op != JOptionPane.YES_OPTION) {
             return;

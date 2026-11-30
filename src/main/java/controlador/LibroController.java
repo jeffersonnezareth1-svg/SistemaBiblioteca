@@ -3,11 +3,15 @@ package controlador;
 import dao.LibroDAO;
 import java.sql.SQLException;
 import java.time.Year;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 import modelo.Libro;
+import util.ErrorBD;
 import util.Respuesta;
+import util.Resultado;
+import util.Sesion;
 
 /**
  * Controlador del módulo Libro.
@@ -22,8 +26,12 @@ import util.Respuesta;
  * <li>C: {@link #registrarLibro}</li>
  * <li>R: {@link #listarLibros()} y {@link #buscarLibros(String)}</li>
  * <li>U: {@link #actualizarLibro}</li>
- * <li>D: {@link #eliminarLibro(int)}</li>
+ * <li>D: {@link #eliminarLibro(int, String)} (borrado lógico con motivo)</li>
  * </ul>
+ *
+ * <p>Las consultas devuelven un {@link Resultado} y las operaciones una
+ * {@link Respuesta}: los errores de base de datos se atrapan aquí y la vista
+ * solo recibe un mensaje para el usuario.</p>
  *
  * @author Guashpa Gualli Jefferson Nezareth
  * @version 1.0
@@ -55,6 +63,13 @@ public class LibroController {
     public static final String CAMPO_PAGINAS = "paginas";
     /** Nombre del campo stock en el formulario. */
     public static final String CAMPO_STOCK = "stock";
+    /** Nombre del campo motivo de eliminación. */
+    public static final String CAMPO_MOTIVO = "motivo";
+
+    /** Largo mínimo del motivo de eliminación. */
+    public static final int MOTIVO_MINIMO = 5;
+    /** Largo máximo del motivo de eliminación. */
+    public static final int MOTIVO_MAXIMO = 255;
 
     private static final Pattern SOLO_DIGITOS = Pattern.compile("\\d+");
     private static final Pattern EDITORIAL_VALIDA = Pattern.compile("[\\p{L}0-9 .,&'-]+");
@@ -83,13 +98,16 @@ public class LibroController {
     // ------------------------------------------------------------------
 
     /**
-     * Lista todos los libros registrados.
+     * Lista todos los libros registrados (no eliminados).
      *
-     * @return lista de libros
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con la lista de libros, o el mensaje de error
      */
-    public List<Libro> listarLibros() throws SQLException {
-        return dao.listar();
+    public Resultado<List<Libro>> listarLibros() {
+        try {
+            return Resultado.ok(dao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los libros", e), new ArrayList<>());
+        }
     }
 
     /**
@@ -97,25 +115,32 @@ public class LibroController {
      * vacío devuelve todos los libros.
      *
      * @param texto texto a buscar
-     * @return libros que coinciden
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con los libros que coinciden, o el mensaje de error
      */
-    public List<Libro> buscarLibros(String texto) throws SQLException {
-        if (texto == null || texto.isBlank()) {
-            return dao.listar();
+    public Resultado<List<Libro>> buscarLibros(String texto) {
+        try {
+            if (texto == null || texto.isBlank()) {
+                return Resultado.ok(dao.listar());
+            }
+            return Resultado.ok(dao.buscar(texto.trim()));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los libros", e), new ArrayList<>());
         }
-        return dao.buscar(texto.trim());
     }
 
     /**
      * Obtiene un libro por su identificador.
      *
      * @param idLibro identificador del libro
-     * @return el libro o {@code null} si no existe
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con el libro ({@code null} si no existe), o el
+     * mensaje de error
      */
-    public Libro obtenerLibro(int idLibro) throws SQLException {
-        return dao.obtenerPorId(idLibro);
+    public Resultado<Libro> obtenerLibro(int idLibro) {
+        try {
+            return Resultado.ok(dao.obtenerPorId(idLibro));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("consultar el libro", e), null);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -150,7 +175,7 @@ public class LibroController {
             }
             return Respuesta.error("No se pudo registrar el libro");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("registrar el libro", e));
         }
     }
 
@@ -190,7 +215,7 @@ public class LibroController {
             }
             return Respuesta.error("El libro ya no existe en la base de datos");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("actualizar el libro", e));
         }
     }
 
@@ -199,14 +224,22 @@ public class LibroController {
     // ------------------------------------------------------------------
 
     /**
-     * Elimina un libro si existe y no tiene préstamos registrados.
+     * Elimina un libro si existe y no tiene préstamos registrados. Es un
+     * borrado lógico: el libro deja de aparecer en el sistema, pero se guarda
+     * con el motivo, la fecha y el usuario para que el administrador pueda
+     * consultarlo.
      *
      * @param idLibro identificador del libro
+     * @param motivo motivo o sugerencia escrita por el usuario
      * @return respuesta exitosa o el motivo por el que no se eliminó
      */
-    public Respuesta eliminarLibro(int idLibro) {
+    public Respuesta eliminarLibro(int idLibro, String motivo) {
         if (idLibro <= 0) {
             return Respuesta.error("Debe seleccionar un libro para eliminar");
+        }
+        String error = validarMotivoEliminacion(motivo);
+        if (error != null) {
+            return Respuesta.error(error, CAMPO_MOTIVO);
         }
         try {
             if (dao.obtenerPorId(idLibro) == null) {
@@ -215,13 +248,34 @@ public class LibroController {
             if (dao.tienePrestamos(idLibro)) {
                 return Respuesta.error("No se puede eliminar: el libro tiene préstamos registrados");
             }
-            if (dao.eliminar(idLibro)) {
+            if (dao.eliminar(idLibro, motivo.trim(), Sesion.nombreUsuario())) {
                 return Respuesta.ok("Libro eliminado correctamente");
             }
             return Respuesta.error("No se pudo eliminar el libro");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("eliminar el libro", e));
         }
+    }
+
+    /**
+     * Valida el motivo de eliminación: obligatorio, entre
+     * {@link #MOTIVO_MINIMO} y {@link #MOTIVO_MAXIMO} caracteres.
+     *
+     * @param motivo motivo escrito
+     * @return mensaje de error o {@code null} si es válido
+     */
+    public String validarMotivoEliminacion(String motivo) {
+        if (motivo == null || motivo.isBlank()) {
+            return "Debe escribir el motivo por el que elimina el libro";
+        }
+        int largo = motivo.trim().length();
+        if (largo < MOTIVO_MINIMO) {
+            return "El motivo debe tener al menos " + MOTIVO_MINIMO + " caracteres";
+        }
+        if (largo > MOTIVO_MAXIMO) {
+            return "El motivo no puede superar " + MOTIVO_MAXIMO + " caracteres";
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------

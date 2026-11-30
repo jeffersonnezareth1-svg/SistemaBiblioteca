@@ -32,17 +32,18 @@ public class PrestamoDAO {
 
     private static final String ORDEN = " ORDER BY p.fecha_prestamo DESC, p.id_prestamo DESC";
 
-    private static final String SQL_LISTAR = SELECT_BASE + ORDEN;
+    private static final String SQL_LISTAR = SELECT_BASE + "WHERE p.eliminado = FALSE" + ORDEN;
 
     private static final String SQL_BUSCAR = SELECT_BASE
-            + "WHERE l.titulo LIKE ? OR r.nombres LIKE ? OR r.apellidos LIKE ? OR r.cedula LIKE ? "
-            + "OR p.estado LIKE ?" + ORDEN;
+            + "WHERE p.eliminado = FALSE AND (l.titulo LIKE ? OR r.nombres LIKE ? OR r.apellidos LIKE ? "
+            + "OR r.cedula LIKE ? OR p.estado LIKE ?)" + ORDEN;
 
     private static final String SQL_PENDIENTES = SELECT_BASE
-            + "WHERE p.estado IN ('ACTIVO', 'VENCIDO') "
-            + "AND NOT EXISTS (SELECT 1 FROM devolucion d WHERE d.id_prestamo = p.id_prestamo)" + ORDEN;
+            + "WHERE p.eliminado = FALSE AND p.estado IN ('ACTIVO', 'VENCIDO') "
+            + "AND NOT EXISTS (SELECT 1 FROM devolucion d WHERE d.id_prestamo = p.id_prestamo "
+            + "AND d.eliminado = FALSE)" + ORDEN;
 
-    private static final String SQL_OBTENER = SELECT_BASE + "WHERE p.id_prestamo = ?";
+    private static final String SQL_OBTENER = SELECT_BASE + "WHERE p.id_prestamo = ? AND p.eliminado = FALSE";
 
     private static final String SQL_MARCAR_VENCIDOS =
             "UPDATE prestamo SET estado = 'VENCIDO' WHERE estado = 'ACTIVO' AND fecha_limite < CURDATE()";
@@ -56,10 +57,11 @@ public class PrestamoDAO {
 
     private static final String SQL_ACTUALIZAR =
             "UPDATE prestamo SET id_libro = ?, id_lector = ?, fecha_prestamo = ?, fecha_limite = ?, "
-            + "estado = ?, observacion = ? WHERE id_prestamo = ?";
+            + "estado = ?, observacion = ? WHERE id_prestamo = ? AND eliminado = FALSE";
 
     private static final String SQL_ELIMINAR =
-            "DELETE FROM prestamo WHERE id_prestamo = ?";
+            "UPDATE prestamo SET eliminado = TRUE, fecha_eliminacion = NOW(), eliminado_por = ? "
+            + "WHERE id_prestamo = ? AND eliminado = FALSE";
 
     private static final String SQL_RESTAR_STOCK =
             "UPDATE libro SET stock = stock - 1 WHERE id_libro = ? AND stock > 0";
@@ -68,17 +70,17 @@ public class PrestamoDAO {
             "UPDATE libro SET stock = stock + 1 WHERE id_libro = ?";
 
     private static final String SQL_STOCK =
-            "SELECT stock FROM libro WHERE id_libro = ?";
+            "SELECT stock FROM libro WHERE id_libro = ? AND eliminado = FALSE";
 
     private static final String SQL_ESTADO_LECTOR =
-            "SELECT estado FROM lector WHERE id_lector = ?";
+            "SELECT estado FROM lector WHERE id_lector = ? AND eliminado = FALSE";
 
     private static final String SQL_CONTAR_PENDIENTES =
             "SELECT COUNT(*) FROM prestamo WHERE id_lector = ? AND estado IN ('ACTIVO', 'VENCIDO') "
-            + "AND id_prestamo <> ?";
+            + "AND id_prestamo <> ? AND eliminado = FALSE";
 
     private static final String SQL_TIENE_DEVOLUCION =
-            "SELECT COUNT(*) FROM devolucion WHERE id_prestamo = ?";
+            "SELECT COUNT(*) FROM devolucion WHERE id_prestamo = ? AND eliminado = FALSE";
 
     /**
      * Crea el DAO de préstamos.
@@ -237,18 +239,20 @@ public class PrestamoDAO {
     }
 
     /**
-     * Elimina un préstamo. Si el libro no había sido devuelto, suma el
+     * Elimina un préstamo con borrado lógico (queda marcado como eliminado,
+     * con la fecha y el usuario). Si el libro no había sido devuelto, suma el
      * ejemplar de vuelta al stock, en una sola transacción.
      *
      * @param p préstamo a eliminar (se usan su id, libro y estado)
+     * @param usuario nombre del usuario que elimina
      * @return {@code true} si se eliminó
      * @throws SQLException si ocurre un error con la base de datos
      */
-    public boolean eliminar(Prestamo p) throws SQLException {
+    public boolean eliminar(Prestamo p, String usuario) throws SQLException {
         try (Connection cn = Conexion.getConexion()) {
             cn.setAutoCommit(false);
             try {
-                boolean ok = ejecutar(cn, SQL_ELIMINAR, p.getIdPrestamo()) == 1;
+                boolean ok = marcarEliminado(cn, usuario, p.getIdPrestamo()) == 1;
                 if (ok && !Prestamo.DEVUELTO.equals(p.getEstado())) {
                     ok = ejecutar(cn, SQL_SUMAR_STOCK, p.getIdLibro()) == 1;
                 }
@@ -329,6 +333,24 @@ public class PrestamoDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getInt(1) > 0;
             }
+        }
+    }
+
+    /**
+     * Marca un registro como eliminado (borrado lógico) dentro de la
+     * transacción.
+     *
+     * @param cn conexión de la transacción
+     * @param usuario nombre del usuario que elimina
+     * @param id identificador del registro
+     * @return filas afectadas
+     * @throws SQLException si falla la sentencia
+     */
+    private int marcarEliminado(Connection cn, String usuario, int id) throws SQLException {
+        try (PreparedStatement ps = cn.prepareStatement(SQL_ELIMINAR)) {
+            ps.setString(1, usuario);
+            ps.setInt(2, id);
+            return ps.executeUpdate();
         }
     }
 

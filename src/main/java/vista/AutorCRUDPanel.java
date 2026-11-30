@@ -5,7 +5,6 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -22,6 +21,7 @@ import javax.swing.table.DefaultTableModel;
 import modelo.Autor;
 import util.Fechas;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Panel principal del módulo Autor: tabla de autores con búsqueda (R) y
@@ -33,7 +33,7 @@ import util.Respuesta;
 public class AutorCRUDPanel extends JPanel implements Recargable {
 
     private static final String[] COLUMNAS = {
-        "ID", "Nombres", "Apellidos", "Nacionalidad", "Fecha de nacimiento", "Biografía"};
+        "Nombres", "Apellidos", "Nacionalidad", "Fecha de nacimiento", "Biografía"};
 
     /** Controlador que valida y ejecuta las operaciones. */
     private final AutorController controller = new AutorController();
@@ -64,7 +64,7 @@ public class AutorCRUDPanel extends JPanel implements Recargable {
 
         @Override
         public Class<?> getColumnClass(int columna) {
-            return columna == 0 ? Integer.class : String.class;
+            return String.class;
         }
     };
     /** Tabla con los autores. */
@@ -91,8 +91,7 @@ public class AutorCRUDPanel extends JPanel implements Recargable {
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tabla.setAutoCreateRowSorter(true);
         tabla.setRowHeight(24);
-        tabla.getColumnModel().getColumn(0).setPreferredWidth(40);
-        tabla.getColumnModel().getColumn(5).setPreferredWidth(280);
+        tabla.getColumnModel().getColumn(4).setPreferredWidth(280);
 
         JPanel norte = new JPanel(new BorderLayout());
         norte.setOpaque(false);
@@ -151,17 +150,16 @@ public class AutorCRUDPanel extends JPanel implements Recargable {
      * @param texto texto a buscar, o {@code null} para listar todos
      */
     private void cargarAutores(String texto) {
-        try {
-            List<Autor> autores = controller.buscarAutores(texto);
-            llenarTabla(autores);
-            if (autores.isEmpty() && texto != null && !texto.isBlank()) {
-                JOptionPane.showMessageDialog(this, "No se encontraron autores con: " + texto.trim(),
-                        "Buscar", JOptionPane.INFORMATION_MESSAGE);
-            }
-        } catch (SQLException e) {
-            llenarTabla(new ArrayList<>());
-            JOptionPane.showMessageDialog(this, "No se pudo cargar los autores: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+        Resultado<List<Autor>> resultado = controller.buscarAutores(texto);
+        llenarTabla(resultado.getDatos());
+        if (!resultado.isExitosa()) {
+            JOptionPane.showMessageDialog(this, resultado.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        List<Autor> autores = resultado.getDatos();
+        if (autores.isEmpty() && texto != null && !texto.isBlank()) {
+            JOptionPane.showMessageDialog(this, "No se encontraron autores con: " + texto.trim(),
+                    "Buscar", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -175,7 +173,7 @@ public class AutorCRUDPanel extends JPanel implements Recargable {
         autoresMostrados.addAll(autores);
         modelo.setRowCount(0);
         for (Autor a : autores) {
-            modelo.addRow(new Object[]{a.getIdAutor(), a.getNombres(), a.getApellidos(),
+            modelo.addRow(new Object[]{a.getNombres(), a.getApellidos(),
                 a.getNacionalidad(), Fechas.formatear(a.getFechaNacimiento()),
                 a.getBiografia() == null ? "" : a.getBiografia()});
         }

@@ -225,6 +225,7 @@ public class Prestamo {
      */
     @Override
     public String toString() {
-        return "N° " + idPrestamo + " - " + tituloLibro + " - " + nombreLector;
+        String fecha = fechaPrestamo == null ? "" : " (prestado el " + util.Fechas.formatear(fechaPrestamo) + ")";
+        return tituloLibro + " - " + nombreLector + fecha;
     }
 }

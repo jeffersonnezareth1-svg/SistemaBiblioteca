@@ -3,6 +3,7 @@ package controlador;
 import dao.UsuarioDAO;
 import java.sql.SQLException;
 import modelo.Usuario;
+import util.ErrorBD;
 import util.Respuesta;
 import util.Seguridad;
 import util.Sesion;
@@ -70,7 +71,7 @@ public class LoginController {
             Sesion.iniciar(usuario);
             return Respuesta.ok("Bienvenido, " + usuario.getNombres());
         } catch (SQLException e) {
-            return Respuesta.error("No se pudo conectar con la base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("conectar con la base de datos", e));
         }
     }
 

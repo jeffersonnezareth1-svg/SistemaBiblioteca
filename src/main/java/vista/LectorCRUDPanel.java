@@ -5,7 +5,6 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -21,6 +20,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
 import modelo.Lector;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Panel principal del módulo Lector: tabla de lectores con búsqueda (R) y
@@ -32,7 +32,7 @@ import util.Respuesta;
 public class LectorCRUDPanel extends JPanel implements Recargable {
 
     private static final String[] COLUMNAS = {
-        "ID", "Cédula", "Nombres", "Apellidos", "Correo", "Teléfono", "Dirección", "Estado"};
+        "Cédula", "Nombres", "Apellidos", "Correo", "Teléfono", "Dirección", "Estado"};
 
     /** Controlador que valida y ejecuta las operaciones. */
     private final LectorController controller = new LectorController();
@@ -63,7 +63,7 @@ public class LectorCRUDPanel extends JPanel implements Recargable {
 
         @Override
         public Class<?> getColumnClass(int columna) {
-            return columna == 0 ? Integer.class : String.class;
+            return String.class;
         }
     };
     /** Tabla con los lectores. */
@@ -90,9 +90,8 @@ public class LectorCRUDPanel extends JPanel implements Recargable {
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tabla.setAutoCreateRowSorter(true);
         tabla.setRowHeight(24);
-        tabla.getColumnModel().getColumn(0).setPreferredWidth(40);
-        tabla.getColumnModel().getColumn(4).setPreferredWidth(190);
-        tabla.getColumnModel().getColumn(6).setPreferredWidth(160);
+        tabla.getColumnModel().getColumn(3).setPreferredWidth(190);
+        tabla.getColumnModel().getColumn(5).setPreferredWidth(160);
         tabla.setDefaultRenderer(String.class, new EstadoRenderer());
 
         JPanel norte = new JPanel(new BorderLayout());
@@ -152,17 +151,16 @@ public class LectorCRUDPanel extends JPanel implements Recargable {
      * @param texto texto a buscar, o {@code null} para listar todos
      */
     private void cargarLectores(String texto) {
-        try {
-            List<Lector> lectores = controller.buscarLectores(texto);
-            llenarTabla(lectores);
-            if (lectores.isEmpty() && texto != null && !texto.isBlank()) {
-                JOptionPane.showMessageDialog(this, "No se encontraron lectores con: " + texto.trim(),
-                        "Buscar", JOptionPane.INFORMATION_MESSAGE);
-            }
-        } catch (SQLException e) {
-            llenarTabla(new ArrayList<>());
-            JOptionPane.showMessageDialog(this, "No se pudo cargar los lectores: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+        Resultado<List<Lector>> resultado = controller.buscarLectores(texto);
+        llenarTabla(resultado.getDatos());
+        if (!resultado.isExitosa()) {
+            JOptionPane.showMessageDialog(this, resultado.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        List<Lector> lectores = resultado.getDatos();
+        if (lectores.isEmpty() && texto != null && !texto.isBlank()) {
+            JOptionPane.showMessageDialog(this, "No se encontraron lectores con: " + texto.trim(),
+                    "Buscar", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -176,7 +174,7 @@ public class LectorCRUDPanel extends JPanel implements Recargable {
         lectoresMostrados.addAll(lectores);
         modelo.setRowCount(0);
         for (Lector l : lectores) {
-            modelo.addRow(new Object[]{l.getIdLector(), l.getCedula(), l.getNombres(), l.getApellidos(),
+            modelo.addRow(new Object[]{l.getCedula(), l.getNombres(), l.getApellidos(),
                 l.getCorreo(), l.getTelefono(), l.getDireccion() == null ? "" : l.getDireccion(),
                 l.getEstado()});
         }

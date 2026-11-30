@@ -6,7 +6,6 @@ import java.awt.FlowLayout;
 import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -16,12 +15,14 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
 import modelo.Libro;
 import util.Respuesta;
+import util.Resultado;
 
 /**
  * Panel principal del módulo Libro.
@@ -36,7 +37,7 @@ import util.Respuesta;
 public class LibroCRUDPanel extends JPanel implements Recargable {
 
     private static final String[] COLUMNAS = {
-        "ID", "ISBN", "Título", "Editorial", "Año", "Género", "Páginas", "Stock"};
+        "ISBN", "Título", "Editorial", "Año", "Género", "Páginas", "Stock"};
 
     /** Controlador que valida y ejecuta las operaciones. */
     private final LibroController controller = new LibroController();
@@ -67,7 +68,7 @@ public class LibroCRUDPanel extends JPanel implements Recargable {
 
         @Override
         public Class<?> getColumnClass(int columna) {
-            return columna == 0 || columna == 4 || columna == 6 || columna == 7
+            return columna == 3 || columna == 5 || columna == 6
                     ? Integer.class : String.class;
         }
     };
@@ -95,10 +96,9 @@ public class LibroCRUDPanel extends JPanel implements Recargable {
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tabla.setAutoCreateRowSorter(true);
         tabla.setRowHeight(24);
-        tabla.getColumnModel().getColumn(0).setPreferredWidth(40);
-        tabla.getColumnModel().getColumn(1).setPreferredWidth(120);
-        tabla.getColumnModel().getColumn(2).setPreferredWidth(220);
-        tabla.getColumnModel().getColumn(3).setPreferredWidth(150);
+        tabla.getColumnModel().getColumn(0).setPreferredWidth(120);
+        tabla.getColumnModel().getColumn(1).setPreferredWidth(220);
+        tabla.getColumnModel().getColumn(2).setPreferredWidth(150);
 
         JPanel norte = new JPanel(new BorderLayout());
         norte.setOpaque(false);
@@ -159,17 +159,16 @@ public class LibroCRUDPanel extends JPanel implements Recargable {
      * @param texto texto a buscar, o {@code null} para listar todos
      */
     private void cargarLibros(String texto) {
-        try {
-            List<Libro> libros = controller.buscarLibros(texto);
-            llenarTabla(libros);
-            if (libros.isEmpty() && texto != null && !texto.isBlank()) {
-                JOptionPane.showMessageDialog(this, "No se encontraron libros con: " + texto.trim(),
-                        "Buscar", JOptionPane.INFORMATION_MESSAGE);
-            }
-        } catch (SQLException e) {
-            llenarTabla(new ArrayList<>());
-            JOptionPane.showMessageDialog(this, "No se pudo cargar los libros: " + e.getMessage(),
-                    "Error de base de datos", JOptionPane.ERROR_MESSAGE);
+        Resultado<List<Libro>> resultado = controller.buscarLibros(texto);
+        llenarTabla(resultado.getDatos());
+        if (!resultado.isExitosa()) {
+            JOptionPane.showMessageDialog(this, resultado.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        List<Libro> libros = resultado.getDatos();
+        if (libros.isEmpty() && texto != null && !texto.isBlank()) {
+            JOptionPane.showMessageDialog(this, "No se encontraron libros con: " + texto.trim(),
+                    "Buscar", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -183,7 +182,7 @@ public class LibroCRUDPanel extends JPanel implements Recargable {
         librosMostrados.addAll(libros);
         modelo.setRowCount(0);
         for (Libro l : libros) {
-            modelo.addRow(new Object[]{l.getIdLibro(), l.getIsbn(), l.getTitulo(), l.getEditorial(),
+            modelo.addRow(new Object[]{l.getIsbn(), l.getTitulo(), l.getEditorial(),
                 l.getAnioPublicacion(), l.getGenero(), l.getNumeroPaginas(), l.getStock()});
         }
         lblTotal.setText("Total: " + libros.size() + " libro(s)");
@@ -241,17 +240,30 @@ public class LibroCRUDPanel extends JPanel implements Recargable {
                     "Eliminar", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        int op = JOptionPane.showConfirmDialog(this,
-                "¿Desea eliminar el libro \"" + libro.getTitulo() + "\"?",
-                "Confirmar eliminación", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (op != JOptionPane.YES_OPTION) {
-            return;
-        }
-        Respuesta r = controller.eliminarLibro(libro.getIdLibro());
-        JOptionPane.showMessageDialog(this, r.getMensaje(), "Eliminar",
-                r.isExitosa() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
-        if (r.isExitosa()) {
-            cargarLibros(txtBuscar.getText());
+        JTextArea txtMotivo = new JTextArea(4, 32);
+        txtMotivo.setName("txtMotivo");
+        txtMotivo.setLineWrap(true);
+        txtMotivo.setWrapStyleWord(true);
+        JPanel contenido = new JPanel(new BorderLayout(0, 6));
+        contenido.add(new JLabel("<html>¿Desea eliminar el libro \"" + libro.getTitulo() + "\"?<br>"
+                + "Escriba el motivo o una sugerencia (obligatorio):</html>"), BorderLayout.NORTH);
+        contenido.add(new JScrollPane(txtMotivo), BorderLayout.CENTER);
+        while (true) {
+            int op = JOptionPane.showConfirmDialog(this, contenido, "Eliminar libro",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (op != JOptionPane.OK_OPTION) {
+                return;
+            }
+            Respuesta r = controller.eliminarLibro(libro.getIdLibro(), txtMotivo.getText());
+            boolean errorMotivo = LibroController.CAMPO_MOTIVO.equals(r.getCampo());
+            JOptionPane.showMessageDialog(this, r.getMensaje(), "Eliminar",
+                    r.isExitosa() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
+            if (r.isExitosa()) {
+                cargarLibros(txtBuscar.getText());
+            }
+            if (!errorMotivo) {
+                return;
+            }
         }
     }
 }

@@ -269,6 +269,6 @@ public class Devolucion {
      */
     @Override
     public String toString() {
-        return "Devolución N° " + idDevolucion + " - " + tituloLibro;
+        return "Devolución de " + tituloLibro + " - " + nombreLector;
     }
 }

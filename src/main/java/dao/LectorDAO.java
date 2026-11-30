@@ -24,18 +24,20 @@ public class LectorDAO {
             "id_lector, cedula, nombres, apellidos, correo, telefono, direccion, estado";
 
     private static final String SQL_LISTAR =
-            "SELECT " + COLUMNAS + " FROM lector ORDER BY apellidos, nombres";
+            "SELECT " + COLUMNAS + " FROM lector WHERE eliminado = FALSE ORDER BY apellidos, nombres";
 
     private static final String SQL_LISTAR_ACTIVOS =
-            "SELECT " + COLUMNAS + " FROM lector WHERE estado = 'ACTIVO' ORDER BY apellidos, nombres";
+            "SELECT " + COLUMNAS + " FROM lector WHERE estado = 'ACTIVO' AND eliminado = FALSE "
+            + "ORDER BY apellidos, nombres";
 
     private static final String SQL_BUSCAR =
             "SELECT " + COLUMNAS + " FROM lector "
-            + "WHERE cedula LIKE ? OR nombres LIKE ? OR apellidos LIKE ? OR correo LIKE ? "
+            + "WHERE eliminado = FALSE "
+            + "AND (cedula LIKE ? OR nombres LIKE ? OR apellidos LIKE ? OR correo LIKE ?) "
             + "ORDER BY apellidos, nombres";
 
     private static final String SQL_OBTENER =
-            "SELECT " + COLUMNAS + " FROM lector WHERE id_lector = ?";
+            "SELECT " + COLUMNAS + " FROM lector WHERE id_lector = ? AND eliminado = FALSE";
 
     private static final String SQL_INSERTAR =
             "INSERT INTO lector (cedula, nombres, apellidos, correo, telefono, direccion, estado) "
@@ -43,19 +45,21 @@ public class LectorDAO {
 
     private static final String SQL_ACTUALIZAR =
             "UPDATE lector SET cedula = ?, nombres = ?, apellidos = ?, correo = ?, telefono = ?, "
-            + "direccion = ?, estado = ? WHERE id_lector = ?";
+            + "direccion = ?, estado = ? WHERE id_lector = ? AND eliminado = FALSE";
 
     private static final String SQL_ELIMINAR =
-            "DELETE FROM lector WHERE id_lector = ?";
+            "UPDATE lector SET eliminado = TRUE, fecha_eliminacion = NOW(), eliminado_por = ? "
+            + "WHERE id_lector = ? AND eliminado = FALSE";
 
     private static final String SQL_EXISTE_CEDULA =
-            "SELECT COUNT(*) FROM lector WHERE cedula = ? AND id_lector <> ?";
+            "SELECT COUNT(*) FROM lector WHERE cedula = ? AND id_lector <> ? AND eliminado = FALSE";
 
     private static final String SQL_EXISTE_CORREO =
-            "SELECT COUNT(*) FROM lector WHERE LOWER(correo) = LOWER(?) AND id_lector <> ?";
+            "SELECT COUNT(*) FROM lector WHERE LOWER(correo) = LOWER(?) AND id_lector <> ? "
+            + "AND eliminado = FALSE";
 
     private static final String SQL_TIENE_PRESTAMOS =
-            "SELECT COUNT(*) FROM prestamo WHERE id_lector = ?";
+            "SELECT COUNT(*) FROM prestamo WHERE id_lector = ? AND eliminado = FALSE";
 
     /**
      * Crea el DAO de lectores.
@@ -153,16 +157,19 @@ public class LectorDAO {
     }
 
     /**
-     * Elimina un lector.
+     * Elimina un lector con borrado lógico: la fila se conserva marcada como
+     * eliminada, con la fecha y el usuario.
      *
      * @param idLector identificador del lector
-     * @return {@code true} si se eliminó una fila
+     * @param usuario nombre del usuario que elimina
+     * @return {@code true} si se marcó una fila
      * @throws SQLException si ocurre un error con la base de datos
      */
-    public boolean eliminar(int idLector) throws SQLException {
+    public boolean eliminar(int idLector, String usuario) throws SQLException {
         try (Connection cn = Conexion.getConexion();
                 PreparedStatement ps = cn.prepareStatement(SQL_ELIMINAR)) {
-            ps.setInt(1, idLector);
+            ps.setString(1, usuario);
+            ps.setInt(2, idLector);
             return ps.executeUpdate() == 1;
         }
     }

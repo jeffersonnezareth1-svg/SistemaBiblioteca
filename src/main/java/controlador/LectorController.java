@@ -3,10 +3,14 @@ package controlador;
 import dao.LectorDAO;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import modelo.Lector;
+import util.ErrorBD;
 import util.Respuesta;
+import util.Resultado;
+import util.Sesion;
 
 /**
  * Controlador del módulo Lector.
@@ -72,11 +76,14 @@ public class LectorController {
     /**
      * Lista todos los lectores.
      *
-     * @return lista de lectores
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con lista de lectores, o el mensaje de error
      */
-    public List<Lector> listarLectores() throws SQLException {
-        return dao.listar();
+    public Resultado<List<Lector>> listarLectores() {
+        try {
+            return Resultado.ok(dao.listar());
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los lectores", e), new ArrayList<>());
+        }
     }
 
     /**
@@ -84,14 +91,17 @@ public class LectorController {
      * está vacío devuelve todos.
      *
      * @param texto texto a buscar
-     * @return lectores que coinciden
-     * @throws SQLException si ocurre un error con la base de datos
+     * @return resultado con lectores que coinciden, o el mensaje de error
      */
-    public List<Lector> buscarLectores(String texto) throws SQLException {
-        if (texto == null || texto.isBlank()) {
-            return dao.listar();
+    public Resultado<List<Lector>> buscarLectores(String texto) {
+        try {
+            if (texto == null || texto.isBlank()) {
+                return Resultado.ok(dao.listar());
+            }
+            return Resultado.ok(dao.buscar(texto.trim()));
+        } catch (SQLException e) {
+            return Resultado.error(ErrorBD.mensaje("cargar los lectores", e), new ArrayList<>());
         }
-        return dao.buscar(texto.trim());
     }
 
     /**
@@ -123,7 +133,7 @@ public class LectorController {
             }
             return Respuesta.error("No se pudo registrar el lector");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("registrar el lector", e));
         }
     }
 
@@ -160,7 +170,7 @@ public class LectorController {
             }
             return Respuesta.error("El lector ya no existe en la base de datos");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("actualizar el lector", e));
         }
     }
 
@@ -181,12 +191,12 @@ public class LectorController {
             if (dao.tienePrestamos(idLector)) {
                 return Respuesta.error("No se puede eliminar: el lector tiene préstamos registrados");
             }
-            if (dao.eliminar(idLector)) {
+            if (dao.eliminar(idLector, Sesion.nombreUsuario())) {
                 return Respuesta.ok("Lector eliminado correctamente");
             }
             return Respuesta.error("No se pudo eliminar el lector");
         } catch (SQLException e) {
-            return Respuesta.error("Error de base de datos: " + e.getMessage());
+            return Respuesta.error(ErrorBD.mensaje("eliminar el lector", e));
         }
     }
 

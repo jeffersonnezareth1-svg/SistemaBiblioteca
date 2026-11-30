@@ -31,15 +31,16 @@ public class LibroDAO {
             "id_libro, isbn, titulo, editorial, anio_publicacion, genero, numero_paginas, stock";
 
     private static final String SQL_LISTAR =
-            "SELECT " + COLUMNAS + " FROM libro ORDER BY titulo";
+            "SELECT " + COLUMNAS + " FROM libro WHERE eliminado = FALSE ORDER BY titulo";
 
     private static final String SQL_BUSCAR =
             "SELECT " + COLUMNAS + " FROM libro "
-            + "WHERE isbn LIKE ? OR titulo LIKE ? OR editorial LIKE ? OR genero LIKE ? "
+            + "WHERE eliminado = FALSE "
+            + "AND (isbn LIKE ? OR titulo LIKE ? OR editorial LIKE ? OR genero LIKE ?) "
             + "ORDER BY titulo";
 
     private static final String SQL_OBTENER =
-            "SELECT " + COLUMNAS + " FROM libro WHERE id_libro = ?";
+            "SELECT " + COLUMNAS + " FROM libro WHERE id_libro = ? AND eliminado = FALSE";
 
     private static final String SQL_INSERTAR =
             "INSERT INTO libro (isbn, titulo, editorial, anio_publicacion, genero, numero_paginas, stock) "
@@ -47,16 +48,17 @@ public class LibroDAO {
 
     private static final String SQL_ACTUALIZAR =
             "UPDATE libro SET isbn = ?, titulo = ?, editorial = ?, anio_publicacion = ?, "
-            + "genero = ?, numero_paginas = ?, stock = ? WHERE id_libro = ?";
+            + "genero = ?, numero_paginas = ?, stock = ? WHERE id_libro = ? AND eliminado = FALSE";
 
     private static final String SQL_ELIMINAR =
-            "DELETE FROM libro WHERE id_libro = ?";
+            "UPDATE libro SET eliminado = TRUE, fecha_eliminacion = NOW(), eliminado_por = ?, "
+            + "motivo_eliminacion = ? WHERE id_libro = ? AND eliminado = FALSE";
 
     private static final String SQL_EXISTE_ISBN =
-            "SELECT COUNT(*) FROM libro WHERE isbn = ? AND id_libro <> ?";
+            "SELECT COUNT(*) FROM libro WHERE isbn = ? AND id_libro <> ? AND eliminado = FALSE";
 
     private static final String SQL_TIENE_PRESTAMOS =
-            "SELECT COUNT(*) FROM prestamo WHERE id_libro = ?";
+            "SELECT COUNT(*) FROM prestamo WHERE id_libro = ? AND eliminado = FALSE";
 
     /**
      * Lista todos los libros ordenados por título.
@@ -141,16 +143,21 @@ public class LibroDAO {
     }
 
     /**
-     * Elimina un libro.
+     * Elimina un libro con borrado lógico: la fila se conserva marcada como
+     * eliminada, con la fecha, el usuario y el motivo.
      *
      * @param idLibro identificador del libro
-     * @return {@code true} si se eliminó una fila
+     * @param motivo motivo o sugerencia escrita al eliminar
+     * @param usuario nombre del usuario que elimina
+     * @return {@code true} si se marcó una fila
      * @throws SQLException si ocurre un error con la base de datos
      */
-    public boolean eliminar(int idLibro) throws SQLException {
+    public boolean eliminar(int idLibro, String motivo, String usuario) throws SQLException {
         try (Connection cn = Conexion.getConexion();
                 PreparedStatement ps = cn.prepareStatement(SQL_ELIMINAR)) {
-            ps.setInt(1, idLibro);
+            ps.setString(1, usuario);
+            ps.setString(2, motivo);
+            ps.setInt(3, idLibro);
             return ps.executeUpdate() == 1;
         }
     }
@@ -173,7 +180,8 @@ public class LibroDAO {
     }
 
     /**
-     * Indica si el libro tiene préstamos registrados (activos o históricos).
+     * Indica si el libro tiene préstamos registrados (activos o históricos,
+     * sin contar los préstamos eliminados).
      *
      * @param idLibro identificador del libro
      * @return {@code true} si existe al menos un préstamo del libro
